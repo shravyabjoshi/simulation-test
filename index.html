@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mountain Road Physics Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background-color: #0f172a; /* Slate 900 */
+            color: #f8fafc; /* Slate 50 */
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow-x: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background-color: #1e293b; /* Slate 800 */
+            border-radius: 0.75rem;
+            box-shadow: inset 0 2px 4px 0 rgb(0 0 0 / 0.05);
+        }
+        input[type=range] {
+            accent-color: #3b82f6; /* Blue 500 */
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col p-4 md:p-8">
+
+    <header class="mb-6">
+        <h1 class="text-3xl md:text-4xl font-bold text-blue-400">Mountain Road Vehicle Dynamics</h1>
+        <p class="text-slate-400 mt-2">Interactive simulation of friction, centripetal force, and banked curves.</p>
+    </header>
+
+    <main class="flex-1 flex flex-col lg:flex-row gap-6">
+        
+        <!-- Simulation Canvas Area -->
+        <div class="relative w-full lg:w-2/3 h-[50vh] lg:h-[70vh] rounded-xl border border-slate-700 shadow-xl flex-shrink-0">
+            <canvas id="simCanvas"></canvas>
+            
+            <!-- Real-time HUD -->
+            <div class="absolute top-4 left-4 bg-slate-900/80 p-4 rounded-lg border border-slate-700 backdrop-blur-sm pointer-events-none">
+                <h3 class="text-lg font-semibold text-slate-200 mb-2">Live Telemetry</h3>
+                <div class="grid grid-cols-2 gap-x-4 gap-y-1 text-sm">
+                    <span class="text-slate-400">Status:</span>
+                    <span id="statusDisplay" class="font-bold text-green-400">SAFE</span>
+                    
+                    <span class="text-slate-400">Speed:</span>
+                    <span id="hudSpeed">50 km/h</span>
+
+                    <span class="text-slate-400">Req. Grip:</span>
+                    <span id="hudReqForce">0 N</span>
+
+                    <span class="text-slate-400">Max Grip:</span>
+                    <span id="hudMaxForce">0 N</span>
+                </div>
+
+                <!-- Force Bar Chart -->
+                <div class="mt-4">
+                    <div class="flex justify-between text-xs text-slate-400 mb-1">
+                        <span>Grip Utilization</span>
+                        <span id="gripPercentage">0%</span>
+                    </div>
+                    <div class="w-full bg-slate-700 rounded-full h-2.5">
+                        <div id="gripBar" class="bg-blue-500 h-2.5 rounded-full transition-all duration-100" style="width: 0%"></div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Legend -->
+            <div class="absolute bottom-4 right-4 bg-slate-900/80 p-3 rounded-lg border border-slate-700 backdrop-blur-sm pointer-events-none text-xs text-slate-300">
+                <div class="flex items-center gap-2 mb-1"><div class="w-3 h-3 bg-red-500 rounded-full"></div> Centripetal Need (Outward pull)</div>
+                <div class="flex items-center gap-2"><div class="w-3 h-3 bg-green-500 rounded-full"></div> Friction / Bank (Inward grip)</div>
+            </div>
+        </div>
+
+        <!-- Controls Panel -->
+        <div class="w-full lg:w-1/3 bg-slate-800 p-6 rounded-xl border border-slate-700 shadow-xl flex flex-col gap-6">
+            
+            <div>
+                <h2 class="text-xl font-bold text-slate-200 mb-4 border-b border-slate-700 pb-2">Environment & Vehicle</h2>
+                
+                <!-- Speed Slider -->
+                <div class="mb-5">
+                    <div class="flex justify-between mb-1">
+                        <label class="text-sm font-medium text-slate-300">Vehicle Speed (v)</label>
+                        <span id="speedVal" class="text-sm text-blue-400 font-mono">50 km/h</span>
+                    </div>
+                    <input type="range" id="speed" min="10" max="150" value="50" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                </div>
+
+                <!-- Radius Slider -->
+                <div class="mb-5">
+                    <div class="flex justify-between mb-1">
+                        <label class="text-sm font-medium text-slate-300">Curve Radius (r)</label>
+                        <span id="radiusVal" class="text-sm text-blue-400 font-mono">80 m</span>
+                    </div>
+                    <input type="range" id="radius" min="30" max="200" value="80" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                </div>
+
+                <!-- Friction Slider -->
+                <div class="mb-5">
+                    <div class="flex justify-between mb-1">
+                        <label class="text-sm font-medium text-slate-300">Road Friction (μ)</label>
+                        <span id="frictionVal" class="text-sm text-blue-400 font-mono">0.7 (Dry Asphalt)</span>
+                    </div>
+                    <input type="range" id="friction" min="0.1" max="1.0" step="0.05" value="0.7" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                    <p class="text-xs text-slate-500 mt-1">0.1 = Icy, 0.4 = Wet, 0.7+ = Dry</p>
+                </div>
+
+                <!-- Bank Angle Slider -->
+                <div class="mb-5">
+                    <div class="flex justify-between mb-1">
+                        <label class="text-sm font-medium text-slate-300">Bank Angle (θ)</label>
+                        <span id="bankVal" class="text-sm text-blue-400 font-mono">0° (Flat)</span>
+                    </div>
+                    <input type="range" id="bank" min="-5" max="30" value="0" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer">
+                    <p class="text-xs text-slate-500 mt-1">Inward tilt of the road</p>
+                </div>
+            </div>
+
+            <!-- Physics Explanation Box -->
+            <div class="bg-slate-900 p-4 rounded-lg border border-slate-700 text-sm flex-1">
+                <h3 class="font-bold text-slate-300 mb-2">Physics Engine Variables</h3>
+                <ul class="space-y-2 text-slate-400">
+                    <li><strong class="text-slate-300">Mass (m):</strong> 1,500 kg (Fixed)</li>
+                    <li><strong class="text-slate-300">Max Safe Speed:</strong> <span id="maxSafeSpeed" class="text-yellow-400 font-mono">--</span></li>
+                    <li><strong class="text-slate-300">Logic:</strong> The car safely navigates the curve if the needed lateral force (centripetal minus banking help) is less than the maximum static friction ($F_f = \mu \cdot N$).</li>
+                </ul>
+                <div class="mt-4 flex gap-2">
+                    <button id="resetBtn" class="w-full bg-blue-600 hover:bg-blue-700 text-white font-medium py-2 px-4 rounded transition-colors">
+                        Reset Car Position
+                    </button>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script>
+        // --- DOM Elements ---
+        const canvas = document.getElementById('simCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Controls
+        const speedSlider = document.getElementById('speed');
+        const radiusSlider = document.getElementById('radius');
+        const frictionSlider = document.getElementById('friction');
+        const bankSlider = document.getElementById('bank');
+        const resetBtn = document.getElementById('resetBtn');
+
+        // Text Displays
+        const speedVal = document.getElementById('speedVal');
+        const radiusVal = document.getElementById('radiusVal');
+        const frictionVal = document.getElementById('frictionVal');
+        const bankVal = document.getElementById('bankVal');
+        
+        // HUD
+        const statusDisplay = document.getElementById('statusDisplay');
+        const hudSpeed = document.getElementById('hudSpeed');
+        const hudReqForce = document.getElementById('hudReqForce');
+        const hudMaxForce = document.getElementById('hudMaxForce');
+        const gripBar = document.getElementById('gripBar');
+        const gripPercentage = document.getElementById('gripPercentage');
+        const maxSafeSpeedDisplay = document.getElementById('maxSafeSpeed');
+
+        // --- Physics Constants & State ---
+        const g = 9.81; // Gravity (m/s^2)
+        const mass = 1500; // Car mass (kg)
+        
+        let state = {
+            v_kmh: 50,      // Speed in km/h
+            r: 80,          // Curve radius in meters
+            mu: 0.7,        // Friction coefficient
+            theta_deg: 0,   // Bank angle in degrees
+            
+            // Derived values
+            v_ms: 0,
+            theta_rad: 0,
+            isSkidding: false,
+            reqForce: 0,
+            maxForce: 0,
+            
+            // Animation variables
+            carAngle: Math.PI,     // Start at left side of the circle
+            carRadiusOffset: 0,    // Increases when skidding
+            lastTime: 0
+        };
+
+        // --- Setup & Resize Handling ---
+        function resizeCanvas() {
+            // High DPI support
+            const rect = canvas.parentElement.getBoundingClientRect();
+            canvas.width = rect.width;
+            canvas.height = rect.height;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- Event Listeners for Controls ---
+        function updateFrictionLabel(val) {
+            if (val <= 0.2) return `${val} (Icy)`;
+            if (val <= 0.5) return `${val} (Wet)`;
+            return `${val} (Dry)`;
+        }
+
+        function readInputs() {
+            state.v_kmh = parseFloat(speedSlider.value);
+            state.r = parseFloat(radiusSlider.value);
+            state.mu = parseFloat(frictionSlider.value);
+            state.theta_deg = parseFloat(bankSlider.value);
+
+            speedVal.innerText = `${state.v_kmh} km/h`;
+            radiusVal.innerText = `${state.r} m`;
+            frictionVal.innerText = updateFrictionLabel(state.mu);
+            bankVal.innerText = `${state.theta_deg}°`;
+        }
+
+        speedSlider.addEventListener('input', readInputs);
+        radiusSlider.addEventListener('input', readInputs);
+        frictionSlider.addEventListener('input', readInputs);
+        bankSlider.addEventListener('input', readInputs);
+        
+        resetBtn.addEventListener('click', () => {
+            state.carAngle = Math.PI; // Reset to start
+            state.carRadiusOffset = 0;
+        });
+
+        // --- Physics Engine ---
+        function calculatePhysics() {
+            state.v_ms = state.v_kmh / 3.6;
+            state.theta_rad = state.theta_deg * (Math.PI / 180);
+
+            // Centripetal acceleration needed: a_c = v^2 / r
+            const v2_r = (state.v_ms * state.v_ms) / state.r;
+
+            // Normal force on a banked curve: N = m*g*cos(theta) + m*(v^2/r)*sin(theta)
+            const normalForce = mass * g * Math.cos(state.theta_rad) + mass * v2_r * Math.sin(state.theta_rad);
+
+            // Maximum available friction force: F_f = mu * N
+            state.maxForce = state.mu * normalForce;
+
+            // Force needed parallel to road surface to stay in circle
+            // Gravity component pulls down the bank: mg*sin(theta)
+            // Required force towards center (parallel to road): m*(v^2/r)*cos(theta)
+            // Net required friction force to avoid skidding outward:
+            state.reqForce = mass * v2_r * Math.cos(state.theta_rad) - mass * g * Math.sin(state.theta_rad);
+
+            // Check if skidding outward
+            if (state.reqForce > state.maxForce) {
+                state.isSkidding = true;
+            } else {
+                state.isSkidding = false;
+            }
+
+            // Calculate max theoretical safe speed
+            // Formula: v_max = sqrt( r * g * (mu + tan(theta)) / (1 - mu*tan(theta)) )
+            const tanTheta = Math.tan(state.theta_rad);
+            const denominator = 1 - state.mu * tanTheta;
+            let v_max_ms;
+            
+            if (denominator <= 0) {
+                // Bank is steep enough and friction high enough that it will never skid outward
+                v_max_ms = Infinity;
+            } else {
+                v_max_ms = Math.sqrt(state.r * g * (state.mu + tanTheta) / denominator);
+            }
+            
+            const v_max_kmh = v_max_ms * 3.6;
+
+            // Update HUD
+            hudSpeed.innerText = `${state.v_kmh} km/h`;
+            hudReqForce.innerText = `${Math.max(0, Math.round(state.reqForce)).toLocaleString()} N`;
+            hudMaxForce.innerText = `${Math.round(state.maxForce).toLocaleString()} N`;
+            
+            if (v_max_kmh === Infinity) {
+                maxSafeSpeedDisplay.innerText = "No limit (Grip > Need)";
+            } else {
+                maxSafeSpeedDisplay.innerText = `${Math.round(v_max_kmh)} km/h`;
+            }
+
+            // Grip Bar logic
+            let gripRatio = state.reqForce / state.maxForce;
+            if (gripRatio < 0) gripRatio = 0; // Negative means it might slide DOWN the bank, ignoring for simple simulation
+            const percentage = Math.min(100, Math.max(0, Math.round(gripRatio * 100)));
+            
+            gripPercentage.innerText = `${percentage}%`;
+            gripBar.style.width = `${percentage}%`;
+
+            if (state.isSkidding) {
+                statusDisplay.innerText = "SKIDDING!";
+                statusDisplay.className = "font-bold text-red-500 animate-pulse";
+                gripBar.className = "bg-red-500 h-2.5 rounded-full transition-all duration-100";
+            } else if (percentage > 85) {
+                statusDisplay.innerText = "WARNING";
+                statusDisplay.className = "font-bold text-yellow-500";
+                gripBar.className = "bg-yellow-500 h-2.5 rounded-full transition-all duration-100";
+            } else {
+                statusDisplay.innerText = "SAFE";
+                statusDisplay.className = "font-bold text-green-400";
+                gripBar.className = "bg-green-400 h-2.5 rounded-full transition-all duration-100";
+            }
+        }
+
+        // --- Rendering ---
+        function drawSimulation(dt) {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            const cx = canvas.width / 2;
+            const cy = canvas.height / 2;
+            
+            // Scale rendering: Let 1 pixel = 1 meter visually for radius, adjusted to fit screen
+            // Find a scale that fits the max radius (200m) with padding
+            const maxVisibleRadius = Math.min(canvas.width, canvas.height) * 0.4; 
+            const scale = maxVisibleRadius / 200; 
+            
+            const visualRadius = state.r * scale;
+
+            // 1. Draw Road (Full Circle for endless loop)
+            ctx.beginPath();
+            ctx.arc(cx, cy, visualRadius, 0, Math.PI * 2);
+            ctx.lineWidth = 40 * scale; // Road width
+            ctx.strokeStyle = '#334155'; // Slate 700
+            ctx.stroke();
+
+            // Draw center line
+            ctx.beginPath();
+            ctx.arc(cx, cy, visualRadius, 0, Math.PI * 2);
+            ctx.lineWidth = 2;
+            ctx.setLineDash([10, 15]);
+            ctx.strokeStyle = '#94a3b8'; // Slate 400
+            ctx.stroke();
+            ctx.setLineDash([]); // Reset
+
+            // 2. Update Car Position
+            const angularVelocity = state.v_ms / state.r; 
+            
+            if (!state.isSkidding) {
+                state.carAngle += angularVelocity * dt;
+                // Gently return offset to 0 if we regain grip
+                if (state.carRadiusOffset > 0) {
+                    state.carRadiusOffset = Math.max(0, state.carRadiusOffset - 10 * dt);
+                }
+            } else {
+                // If skidding, continue moving but spiral outwards
+                state.carAngle += (angularVelocity * 0.8) * dt; // Slow down angular slightly
+                state.carRadiusOffset += (state.v_ms * 0.5) * dt; // Slide outwards
+            }
+
+            // Keep angle in 0-2PI bounds
+            if (state.carAngle > Math.PI * 2) state.carAngle -= Math.PI * 2;
+
+            // Current car position
+            const currentVisRadius = visualRadius + (state.carRadiusOffset * scale);
+            const carX = cx + currentVisRadius * Math.cos(state.carAngle);
+            const carY = cy + currentVisRadius * Math.sin(state.carAngle);
+
+            // If car goes off screen, reset it
+            if (carX < 0 || carX > canvas.width || carY < 0 || carY > canvas.height) {
+                state.carAngle = Math.PI;
+                state.carRadiusOffset = 0;
+            }
+
+            // 3. Draw Car
+            ctx.save();
+            ctx.translate(carX, carY);
+            // Orient car along the path (tangent to circle)
+            ctx.rotate(state.carAngle + Math.PI / 2); 
+
+            // Car Body
+            ctx.fillStyle = state.isSkidding ? '#ef4444' : '#3b82f6'; // Red if skidding, Blue if safe
+            const carWidth = 12 * scale;
+            const carLength = 24 * scale;
+            
+            // Draw a basic car shape
+            ctx.beginPath();
+            ctx.roundRect(-carWidth/2, -carLength/2, carWidth, carLength, 4);
+            ctx.fill();
+
+            // Headlights
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(-carWidth/2 + 2, -carLength/2 + 2, 2, 0, Math.PI*2);
+            ctx.arc(carWidth/2 - 2, -carLength/2 + 2, 2, 0, Math.PI*2);
+            ctx.fill();
+
+            ctx.restore();
+
+            // 4. Draw Force Vectors
+            // Only draw vectors if near the track
+            if (state.carRadiusOffset < 10) {
+                const vectorScale = 0.01 * scale; // Scale down large newton values
+                
+                // Centripetal Need Vector (Red, pointing outward simulating centrifugal effect/inertia)
+                // Actually, let's point it outward to show the tendency to slide
+                const outwardLength = Math.max(0, state.reqForce) * vectorScale;
+                const outX = carX + outwardLength * Math.cos(state.carAngle);
+                const outY = carY + outwardLength * Math.sin(state.carAngle);
+                
+                drawArrow(ctx, carX, carY, outX, outY, '#ef4444', 3);
+
+                // Friction/Bank Grip Vector (Green, pointing inward)
+                const inwardLength = state.maxForce * vectorScale;
+                const inX = carX - inwardLength * Math.cos(state.carAngle);
+                const inY = carY - inwardLength * Math.sin(state.carAngle);
+                
+                drawArrow(ctx, carX, carY, inX, inY, '#22c55e', 3);
+            }
+        }
+
+        // Helper function to draw an arrow
+        function drawArrow(ctx, fromx, fromy, tox, toy, color, width) {
+            if(Math.abs(fromx-tox) < 1 && Math.abs(fromy-toy) < 1) return; // Don't draw 0 length
+            const headlen = 8; // length of head in pixels
+            const dx = tox - fromx;
+            const dy = toy - fromy;
+            const angle = Math.atan2(dy, dx);
+            
+            ctx.beginPath();
+            ctx.strokeStyle = color;
+            ctx.lineWidth = width;
+            ctx.moveTo(fromx, fromy);
+            ctx.lineTo(tox, toy);
+            ctx.stroke();
+            
+            // Arrowhead
+            ctx.beginPath();
+            ctx.fillStyle = color;
+            ctx.moveTo(tox, toy);
+            ctx.lineTo(tox - headlen * Math.cos(angle - Math.PI / 6), toy - headlen * Math.sin(angle - Math.PI / 6));
+            ctx.lineTo(tox - headlen * Math.cos(angle + Math.PI / 6), toy - headlen * Math.sin(angle + Math.PI / 6));
+            ctx.fill();
+        }
+
+        // --- Main Game Loop ---
+        function animate(timestamp) {
+            if (!state.lastTime) state.lastTime = timestamp;
+            const dt = (timestamp - state.lastTime) / 1000; // Delta time in seconds
+            state.lastTime = timestamp;
+
+            // Cap dt to prevent massive jumps if tab is inactive
+            const safeDt = Math.min(dt, 0.1); 
+
+            readInputs();
+            calculatePhysics();
+            drawSimulation(safeDt);
+
+            requestAnimationFrame(animate);
+        }
+
+        // Init
+        readInputs();
+        requestAnimationFrame(animate);
+
+    </script>
+</body>
+</html>
